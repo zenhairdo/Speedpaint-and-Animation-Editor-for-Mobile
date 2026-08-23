@@ -1,0 +1,712 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Frame Editor</title>
+  <style>
+    :root { color-scheme: dark; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #111318; }
+    body { display: flex; flex-direction: column; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+    header, .toolbar, .transport { display: flex; align-items: center; gap: 8px; }
+    header { min-height: 66px; justify-content: space-between; padding: 9px 12px; }
+    h1 { margin: 0; font-size: 22px; letter-spacing: -.5px; }
+    .subtitle { margin-top: 2px; color: #9298a3; font-size: 11px; }
+    .project-picker { max-width: 145px; min-height: 40px; border: 0; border-radius: 11px; padding: 0 9px; background:#292d35; color:#fff; font-weight:700; }
+    button, .file-button { min-height: 40px; border: 0; border-radius: 11px; padding: 0 12px; background: #292d35; color: #fff; font: 700 13px inherit; display: inline-grid; place-items: center; }
+    button:active, .file-button:active { opacity: .65; transform: scale(.97); }
+    button:disabled { opacity: .4; }
+    input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+    .toolbar { min-height: 54px; justify-content: center; padding: 6px 10px; overflow-x: auto; }
+    .tool.active { background: #f2f2f2; color: #111318; }
+    .size { width: 110px; accent-color: #fff; }
+    .size-value, .fps-value { min-width: 34px; color: #c1c5ce; font-size: 12px; text-align: center; }
+    main { position: relative; flex: 1; min-height: 0; margin: 0 10px; overflow: hidden; border-radius: 17px; background: #373a42; touch-action: none; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    .empty { position: absolute; inset: 0; display: grid; place-content: center; gap: 6px; color: #9ca1ab; text-align: center; pointer-events: none; }
+    .empty[hidden] { display: none; }
+    .empty strong { color: #fff; font-size: 17px; }
+    .transport { min-height: 49px; justify-content: center; padding: 5px 10px; }
+    .transport button { min-width: 43px; padding: 0 9px; }
+    .counter { min-width: 68px; text-align: center; color: #d6d8dd; font-size: 12px; font-variant-numeric: tabular-nums; }
+    .fps { width: 90px; accent-color: #fff; }
+    .timeline { min-height: 78px; padding: 6px 10px; display: flex; gap: 7px; overflow-x: auto; background: #191c22; }
+    .timeline:empty::before { content: 'Imported frames appear here'; margin: auto; color: #737985; font-size: 12px; }
+    .frame { position: relative; flex: 0 0 auto; width: 86px; height: 64px; padding: 0; overflow: hidden; border: 2px solid transparent; border-radius: 8px; background: #f6f4ee; }
+    .frame.active { border-color: #68a7ff; }
+    .frame img { display: block; width: 100%; height: 100%; object-fit: contain; }
+    .frame span { position: absolute; right: 3px; bottom: 3px; min-width: 20px; padding: 2px 4px; border-radius: 5px; background: #111b; color: #fff; font-size: 10px; }
+    @media (max-width: 700px) { header { min-height:108px; flex-direction:column; align-items:stretch; } header > div:first-child { display:none; } header .toolbar { min-height:48px; justify-content:flex-start; } h1 { font-size:19px; } button, .file-button { padding-inline:9px; flex:0 0 auto; } .toolbar { justify-content:flex-start; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div><h1>Frame Editor</h1><div class="subtitle">Offline animation cleanup</div></div>
+    <div class="toolbar">
+      <select id="projectPicker" class="project-picker" aria-label="Saved animation timelines"></select>
+      <button id="newProject">New</button>
+      <button id="saveProject">Save</button>
+      <label class="file-button" for="importFrames">Import</label>
+      <input id="importFrames" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg,.zip,application/zip" multiple>
+      <label class="file-button" for="cutSheet">Cut Sheet</label>
+      <input id="cutSheet" type="file" accept="image/png,.png">
+      <button id="saveFrame">Save Frame</button>
+      <button id="saveAll">Save All</button>
+      <button id="exportVideo">Export Video</button>
+    </div>
+  </header>
+  <div class="toolbar">
+    <button id="brush" class="tool active">Brush</button>
+    <button id="eraser" class="tool">Eraser</button>
+    <input id="size" class="size" type="range" min="1" max="60" value="6">
+    <span id="sizeValue" class="size-value">6px</span>
+    <button id="undo">Undo</button>
+  </div>
+  <main id="stage">
+    <canvas id="canvas"></canvas>
+    <div id="empty" class="empty"><strong>Import your frames</strong><span>Choose PNG files or a SpeedPaint ZIP.</span></div>
+  </main>
+  <div class="transport">
+    <button id="previous" aria-label="Previous frame">◀</button>
+    <button id="play">Play</button>
+    <button id="pause">Pause</button>
+    <button id="next" aria-label="Next frame">▶</button>
+    <span id="counter" class="counter">0 / 0</span>
+    <input id="fps" class="fps" type="range" min="1" max="24" value="8">
+    <span id="fpsValue" class="fps-value">8 fps</span>
+  </div>
+  <div id="timeline" class="timeline" aria-label="Animation frames"></div>
+  <script>
+    (() => {
+      'use strict';
+      const canvas = document.getElementById('canvas');
+      const ctx = canvas.getContext('2d');
+      const stage = document.getElementById('stage');
+      const empty = document.getElementById('empty');
+      const importInput = document.getElementById('importFrames');
+      const cutSheetInput = document.getElementById('cutSheet');
+      const timeline = document.getElementById('timeline');
+      const brushButton = document.getElementById('brush');
+      const eraserButton = document.getElementById('eraser');
+      const sizeInput = document.getElementById('size');
+      const sizeValue = document.getElementById('sizeValue');
+      const undoButton = document.getElementById('undo');
+      const previousButton = document.getElementById('previous');
+      const nextButton = document.getElementById('next');
+      const playButton = document.getElementById('play');
+      const pauseButton = document.getElementById('pause');
+      const counter = document.getElementById('counter');
+      const fpsInput = document.getElementById('fps');
+      const fpsValue = document.getElementById('fpsValue');
+      const saveFrameButton = document.getElementById('saveFrame');
+      const saveAllButton = document.getElementById('saveAll');
+      const exportVideoButton = document.getElementById('exportVideo');
+      const projectPicker = document.getElementById('projectPicker');
+      const newProjectButton = document.getElementById('newProject');
+      const saveProjectButton = document.getElementById('saveProject');
+      const frames = [];
+      let selected = -1;
+      let tool = 'brush';
+      let drawing = false;
+      let last = null;
+      let display = null;
+      let playing = false;
+      let playbackTimer = 0;
+      let undoImage = null;
+      let projectDatabase = null;
+      let projectSaveTimer = 0;
+      const projectCatalogKey = 'animation-editor-project-catalog-v1';
+      let projects;
+      let storedCurrentProject = null;
+      try { projects = JSON.parse(localStorage.getItem(projectCatalogKey) || 'null'); } catch (_) { projects = null; }
+      try { storedCurrentProject = localStorage.getItem('animation-editor-current-project'); } catch (_) {}
+      if (!Array.isArray(projects) || !projects.length) projects = [{ id:'original', name:'Original Timeline', created:Date.now() }];
+      let currentProjectId = projects.some(project => project.id === storedCurrentProject) ? storedCurrentProject : projects[0].id;
+
+      function saveProjectCatalog() {
+        try {
+          localStorage.setItem(projectCatalogKey, JSON.stringify(projects));
+          localStorage.setItem('animation-editor-current-project', currentProjectId);
+        } catch (_) {}
+      }
+      function updateProjectPicker() {
+        projectPicker.replaceChildren(...projects.map(project => {
+          const option = document.createElement('option');
+          option.value = project.id;
+          option.textContent = project.name;
+          return option;
+        }));
+        projectPicker.value = currentProjectId;
+      }
+      function openProjectDatabase() {
+        return new Promise((resolve, reject) => {
+          if (!('indexedDB' in window)) { reject(new Error('IndexedDB is unavailable')); return; }
+          const request = indexedDB.open('animation-editor-offline', 1);
+          request.onupgradeneeded = () => request.result.createObjectStore('projects', { keyPath:'id' });
+          request.onsuccess = () => { projectDatabase = request.result; resolve(projectDatabase); };
+          request.onerror = () => reject(request.error);
+        });
+      }
+      async function saveCurrentProject() {
+        clearTimeout(projectSaveTimer);
+        if (!projectDatabase) return;
+        const project = projects.find(item => item.id === currentProjectId);
+        const storedFrames = await Promise.all(frames.map(async frame => ({ name:frame.name, blob:await frameBlob(frame) })));
+        return new Promise((resolve, reject) => {
+          const request = projectDatabase.transaction('projects', 'readwrite').objectStore('projects').put({
+            id:currentProjectId, name:project ? project.name : 'Timeline', updated:Date.now(), fps:Number(fpsInput.value), frames:storedFrames
+          });
+          request.onsuccess = () => resolve();
+          request.onerror = () => reject(request.error);
+        });
+      }
+      function scheduleProjectSave() {
+        clearTimeout(projectSaveTimer);
+        projectSaveTimer = setTimeout(() => saveCurrentProject().catch(() => {}), 500);
+      }
+
+      function setToolsEnabled() {
+        const ready = selected >= 0;
+        undoButton.disabled = !ready || !undoImage;
+        previousButton.disabled = frames.length < 2;
+        nextButton.disabled = frames.length < 2;
+        playButton.disabled = frames.length < 2;
+        pauseButton.disabled = frames.length < 2 || !playing;
+        saveFrameButton.disabled = !ready;
+        saveAllButton.disabled = !frames.length;
+        exportVideoButton.disabled = frames.length < 2;
+      }
+
+      function resize() {
+        const rect = stage.getBoundingClientRect();
+        const ratio = Math.min(devicePixelRatio || 1, 3);
+        canvas.width = Math.round(rect.width * ratio);
+        canvas.height = Math.round(rect.height * ratio);
+        canvas.style.width = `${rect.width}px`;
+        canvas.style.height = `${rect.height}px`;
+        ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+        display = { width: rect.width, height: rect.height, ratio };
+        render();
+      }
+
+      function frameRect(frame) {
+        const scale = Math.min(display.width / frame.canvas.width, display.height / frame.canvas.height);
+        const width = frame.canvas.width * scale;
+        const height = frame.canvas.height * scale;
+        return { x: (display.width - width) / 2, y: (display.height - height) / 2, width, height, scale };
+      }
+
+      function render() {
+        if (!display) return;
+        ctx.clearRect(0, 0, display.width, display.height);
+        ctx.fillStyle = '#373a42';
+        ctx.fillRect(0, 0, display.width, display.height);
+        if (selected < 0) return;
+        const frame = frames[selected];
+        const rect = frameRect(frame);
+        ctx.drawImage(frame.canvas, rect.x, rect.y, rect.width, rect.height);
+      }
+
+      function updateThumbnail(index) {
+        const frame = frames[index];
+        frame.url = frame.canvas.toDataURL('image/png');
+        frame.element.querySelector('img').src = frame.url;
+      }
+
+      function selectFrame(index) {
+        if (!frames.length) return;
+        selected = (index + frames.length) % frames.length;
+        undoImage = null;
+        [...timeline.children].forEach((element, item) => element.classList.toggle('active', item === selected));
+        const active = timeline.children[selected];
+        if (active) active.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+        counter.textContent = `${selected + 1} / ${frames.length}`;
+        empty.hidden = true;
+        setToolsEnabled();
+        render();
+      }
+
+      function addFrame(image, name, persist = true) {
+        const frameCanvas = document.createElement('canvas');
+        frameCanvas.width = image.naturalWidth || image.width;
+        frameCanvas.height = image.naturalHeight || image.height;
+        frameCanvas.getContext('2d').drawImage(image, 0, 0);
+        const element = document.createElement('button');
+        const thumbnail = document.createElement('img');
+        const number = document.createElement('span');
+        const frame = { canvas: frameCanvas, name, element, url: '' };
+        element.className = 'frame';
+        number.textContent = frames.length + 1;
+        element.append(thumbnail, number);
+        element.addEventListener('click', () => { stopPlayback(); selectFrame(frames.indexOf(frame)); });
+        frames.push(frame);
+        timeline.appendChild(element);
+        updateThumbnail(frames.length - 1);
+        if (persist) scheduleProjectSave();
+      }
+
+      function loadImage(blob) {
+        return new Promise((resolve, reject) => {
+          const image = new Image();
+          const url = URL.createObjectURL(blob);
+          image.onload = () => { URL.revokeObjectURL(url); resolve(image); };
+          image.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Invalid image')); };
+          image.src = url;
+        });
+      }
+
+      function clearProjectView() {
+        stopPlayback();
+        frames.splice(0, frames.length);
+        timeline.replaceChildren();
+        selected = -1;
+        undoImage = null;
+        counter.textContent = '0 / 0';
+        empty.hidden = false;
+        setToolsEnabled();
+        render();
+      }
+      async function restoreCurrentProject() {
+        if (!projectDatabase) return;
+        const record = await new Promise((resolve, reject) => {
+          const request = projectDatabase.transaction('projects').objectStore('projects').get(currentProjectId);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        if (!record) return;
+        fpsInput.value = Math.min(24, Math.max(1, Number(record.fps) || 8));
+        fpsValue.textContent = `${fpsInput.value} fps`;
+        for (const item of record.frames || []) addFrame(await loadImage(item.blob), item.name, false);
+        if (frames.length) selectFrame(0);
+      }
+      async function switchProject(projectId) {
+        if (!projects.some(project => project.id === projectId)) return;
+        await saveCurrentProject();
+        currentProjectId = projectId;
+        saveProjectCatalog();
+        updateProjectPicker();
+        clearProjectView();
+        await restoreCurrentProject();
+      }
+
+      function readStoredZip(file) {
+        return file.arrayBuffer().then(buffer => {
+          const bytes = new Uint8Array(buffer);
+          const view = new DataView(buffer);
+          const decoder = new TextDecoder();
+          const images = [];
+          let offset = 0;
+          while (offset + 30 <= bytes.length && view.getUint32(offset, true) === 0x04034b50) {
+            const method = view.getUint16(offset + 8, true);
+            const size = view.getUint32(offset + 18, true);
+            const nameLength = view.getUint16(offset + 26, true);
+            const extraLength = view.getUint16(offset + 28, true);
+            const nameStart = offset + 30;
+            const dataStart = nameStart + nameLength + extraLength;
+            const name = decoder.decode(bytes.slice(nameStart, nameStart + nameLength));
+            if (method !== 0) throw new Error('This ZIP uses compression. Import the PNG files instead.');
+            if (/\.png$/i.test(name)) images.push({ name, blob: new Blob([bytes.slice(dataStart, dataStart + size)], { type: 'image/png' }) });
+            offset = dataStart + size;
+          }
+          return images;
+        });
+      }
+
+      importInput.addEventListener('change', async () => {
+        const chosen = [...importInput.files];
+        importInput.value = '';
+        try {
+          const imports = [];
+          for (const file of chosen) {
+            if (/\.zip$/i.test(file.name) || file.type === 'application/zip') imports.push(...await readStoredZip(file));
+            else if (file.type.startsWith('image/') || /\.(png|jpe?g)$/i.test(file.name)) imports.push({ name: file.name, blob: file });
+          }
+          for (const item of imports) addFrame(await loadImage(item.blob), item.name);
+          if (imports.length) {
+            const requestedFps = prompt('Playback speed for these frames (1–24 FPS):', fpsInput.value);
+            if (requestedFps !== null && requestedFps.trim() !== '') {
+              fpsInput.value = Math.min(24, Math.max(1, Number(requestedFps) || Number(fpsInput.value)));
+              fpsValue.textContent = `${fpsInput.value} fps`;
+            }
+          }
+          if (selected < 0 && frames.length) selectFrame(0);
+          else { counter.textContent = `${selected + 1} / ${frames.length}`; setToolsEnabled(); }
+          scheduleProjectSave();
+        } catch (error) { alert(error.message || 'Could not import these frames.'); }
+      });
+
+      cutSheetInput.addEventListener('change', async () => {
+        const file = cutSheetInput.files[0];
+        cutSheetInput.value = '';
+        if (!file) return;
+        try {
+          const image = await loadImage(file);
+          const details = file.name.match(/-(\d+)f-(\d+)c-(\d+)r/i);
+          const probe = document.createElement('canvas');
+          probe.width = 6;
+          probe.height = 1;
+          const probeContext = probe.getContext('2d');
+          probeContext.drawImage(image, 0, 0);
+          const pixels = probeContext.getImageData(0, 0, 6, 1).data;
+          const readPixel = index => (pixels[index * 4] << 16) | (pixels[index * 4 + 1] << 8) | pixels[index * 4 + 2];
+          const hasEmbeddedGrid = readPixel(0) === 0x535044;
+          let columns = hasEmbeddedGrid ? readPixel(2) : (details ? Number(details[2]) : 1);
+          let rows = hasEmbeddedGrid ? readPixel(3) : (details ? Number(details[3]) : 1);
+          let count = hasEmbeddedGrid ? readPixel(1) : (details ? Number(details[1]) : 1);
+          if (!hasEmbeddedGrid) {
+            const columnsAnswer = prompt('How many columns are in the sheet?', columns);
+            if (columnsAnswer === null) return;
+            const rowsAnswer = prompt('How many rows are in the sheet?', rows);
+            if (rowsAnswer === null) return;
+            const countAnswer = prompt('How many frames should be cut out?', count);
+            if (countAnswer === null) return;
+            columns = Math.max(1, Math.floor(Number(columnsAnswer) || columns));
+            rows = Math.max(1, Math.floor(Number(rowsAnswer) || rows));
+            count = Math.min(columns * rows, Math.max(1, Math.floor(Number(countAnswer) || count)));
+          }
+          const topOffset = hasEmbeddedGrid ? 1 : 0;
+          const cellWidth = Math.floor(image.naturalWidth / columns);
+          const cellHeight = Math.floor((image.naturalHeight - topOffset) / rows);
+          for (let index = 0; index < count; index++) {
+            const cell = document.createElement('canvas');
+            cell.width = cellWidth;
+            cell.height = cellHeight;
+            cell.getContext('2d').drawImage(
+              image,
+              (index % columns) * cellWidth,
+              topOffset + Math.floor(index / columns) * cellHeight,
+              cellWidth,
+              cellHeight,
+              0,
+              0,
+              cellWidth,
+              cellHeight
+            );
+            addFrame(cell, `cut-frame-${String(index + 1).padStart(3, '0')}.png`);
+          }
+          const requestedFps = prompt('Playback speed for these frames (1–24 FPS):', fpsInput.value);
+          if (requestedFps !== null && requestedFps.trim() !== '') {
+            fpsInput.value = Math.min(24, Math.max(1, Number(requestedFps) || Number(fpsInput.value)));
+            fpsValue.textContent = `${fpsInput.value} fps`;
+          }
+          if (selected < 0) selectFrame(0);
+          else { counter.textContent = `${selected + 1} / ${frames.length}`; setToolsEnabled(); }
+          scheduleProjectSave();
+        } catch (error) { alert(error.message || 'Could not cut this frame sheet.'); }
+      });
+
+      function canvasPoint(event) {
+        const frame = frames[selected];
+        const rect = frameRect(frame);
+        const bounds = canvas.getBoundingClientRect();
+        const x = (event.clientX - bounds.left - rect.x) / rect.scale;
+        const y = (event.clientY - bounds.top - rect.y) / rect.scale;
+        return { x: Math.max(0, Math.min(frame.canvas.width, x)), y: Math.max(0, Math.min(frame.canvas.height, y)) };
+      }
+
+      canvas.addEventListener('pointerdown', event => {
+        if (selected < 0 || playing) return;
+        drawing = true;
+        const frame = frames[selected];
+        undoImage = frame.canvas.getContext('2d').getImageData(0, 0, frame.canvas.width, frame.canvas.height);
+        last = canvasPoint(event);
+        canvas.setPointerCapture(event.pointerId);
+        setToolsEnabled();
+        event.preventDefault();
+      });
+      canvas.addEventListener('pointermove', event => {
+        if (!drawing || selected < 0) return;
+        const frame = frames[selected];
+        const frameContext = frame.canvas.getContext('2d');
+        const point = canvasPoint(event);
+        frameContext.save();
+        frameContext.strokeStyle = tool === 'eraser' ? '#f6f4ee' : '#111318';
+        frameContext.lineWidth = Number(sizeInput.value);
+        frameContext.lineCap = 'round';
+        frameContext.lineJoin = 'round';
+        frameContext.beginPath();
+        frameContext.moveTo(last.x, last.y);
+        frameContext.lineTo(point.x, point.y);
+        frameContext.stroke();
+        frameContext.restore();
+        last = point;
+        render();
+        event.preventDefault();
+      });
+      function stopDrawing(event) {
+        if (!drawing) return;
+        drawing = false;
+        last = null;
+        updateThumbnail(selected);
+        scheduleProjectSave();
+        if (event) event.preventDefault();
+      }
+      canvas.addEventListener('pointerup', stopDrawing);
+      canvas.addEventListener('pointercancel', stopDrawing);
+      canvas.addEventListener('lostpointercapture', stopDrawing);
+
+      function chooseTool(nextTool) {
+        tool = nextTool;
+        brushButton.classList.toggle('active', tool === 'brush');
+        eraserButton.classList.toggle('active', tool === 'eraser');
+      }
+      brushButton.addEventListener('click', () => chooseTool('brush'));
+      eraserButton.addEventListener('click', () => chooseTool('eraser'));
+      sizeInput.addEventListener('input', () => sizeValue.textContent = `${sizeInput.value}px`);
+      undoButton.addEventListener('click', () => {
+        if (selected < 0 || !undoImage) return;
+        frames[selected].canvas.getContext('2d').putImageData(undoImage, 0, 0);
+        undoImage = null;
+        updateThumbnail(selected);
+        setToolsEnabled();
+        render();
+        scheduleProjectSave();
+      });
+      previousButton.addEventListener('click', () => { stopPlayback(); selectFrame(selected - 1); });
+      nextButton.addEventListener('click', () => { stopPlayback(); selectFrame(selected + 1); });
+      fpsInput.addEventListener('input', () => {
+        fpsValue.textContent = `${fpsInput.value} fps`;
+        if (playing) { stopPlayback(); startPlayback(); }
+        scheduleProjectSave();
+      });
+
+      function startPlayback() {
+        if (frames.length < 2) return;
+        stopPlayback();
+        playing = true;
+        playbackTimer = setInterval(() => selectFrame(selected + 1), 1000 / Number(fpsInput.value));
+        setToolsEnabled();
+      }
+      function stopPlayback() {
+        playing = false;
+        clearInterval(playbackTimer);
+        setToolsEnabled();
+      }
+      playButton.addEventListener('click', startPlayback);
+      pauseButton.addEventListener('click', stopPlayback);
+
+      function download(blob, name) {
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+      }
+
+      function presentVideo(videoBlob, name) {
+        const url = URL.createObjectURL(videoBlob);
+        const file = new File([videoBlob], name, { type: videoBlob.type });
+        const overlay = document.createElement('div');
+        overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(17,19,24,.94);display:flex;align-items:center;justify-content:center;padding:18px;box-sizing:border-box';
+        const panel = document.createElement('div');
+        panel.style.cssText = 'width:min(680px,100%);max-height:100%;overflow:auto;background:#f6f4ee;color:#111318;border-radius:14px;padding:16px;box-sizing:border-box';
+        const title = document.createElement('h2');
+        title.textContent = 'Your video is ready';
+        title.style.cssText = 'margin:0 0 10px;font-size:20px';
+        const help = document.createElement('p');
+        help.textContent = 'Tap Share / Save Video, then choose Save Video or Save to Files. If Sitecase does not show the share sheet, tap Open Video and use the viewer controls.';
+        help.style.cssText = 'margin:0 0 12px;line-height:1.35';
+        const preview = document.createElement('video');
+        preview.src = url;
+        preview.controls = true;
+        preview.playsInline = true;
+        preview.style.cssText = 'display:block;width:100%;max-height:55vh;background:#000;border-radius:8px;margin-bottom:12px';
+        const actions = document.createElement('div');
+        actions.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px';
+        const shareButton = document.createElement('button');
+        shareButton.textContent = 'Share / Save Video';
+        shareButton.addEventListener('click', async () => {
+          try {
+            if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+              await navigator.share({ files: [file], title: 'Speedpaint animation' });
+            } else {
+              alert('Sitecase does not provide the iPhone share sheet. Try Open Video instead.');
+            }
+          } catch (error) {
+            if (error.name !== 'AbortError') alert('Sitecase could not open the share sheet. Try Open Video instead.');
+          }
+        });
+        const openLink = document.createElement('a');
+        openLink.href = url;
+        openLink.target = '_blank';
+        openLink.rel = 'noopener';
+        openLink.textContent = 'Open Video';
+        openLink.style.cssText = 'display:inline-flex;align-items:center;padding:8px 12px;border:1px solid #111318;border-radius:7px;color:#111318;text-decoration:none';
+        const closeButton = document.createElement('button');
+        closeButton.textContent = 'Close';
+        closeButton.addEventListener('click', () => {
+          preview.pause();
+          overlay.remove();
+          URL.revokeObjectURL(url);
+        });
+        actions.append(shareButton, openLink, closeButton);
+        panel.append(title, help, preview, actions);
+        overlay.append(panel);
+        document.body.append(overlay);
+      }
+      function frameBlob(frame) { return new Promise(resolve => frame.canvas.toBlob(resolve, 'image/png')); }
+      saveFrameButton.addEventListener('click', async () => {
+        if (selected >= 0) download(await frameBlob(frames[selected]), `edited-frame-${String(selected + 1).padStart(3, '0')}.png`);
+      });
+
+      function zipNumber(value, bytes) {
+        const result = new Uint8Array(bytes);
+        const view = new DataView(result.buffer);
+        if (bytes === 2) view.setUint16(0, value, true); else view.setUint32(0, value, true);
+        return result;
+      }
+      const crcTable = Array.from({ length: 256 }, (_, value) => {
+        let crc = value;
+        for (let bit = 0; bit < 8; bit++) crc = (crc & 1) ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+        return crc >>> 0;
+      });
+      function crc32(bytes) {
+        let crc = 0xffffffff;
+        for (const byte of bytes) crc = crcTable[(crc ^ byte) & 255] ^ (crc >>> 8);
+        return (crc ^ 0xffffffff) >>> 0;
+      }
+      async function makeZip() {
+        const encoder = new TextEncoder();
+        const local = [], central = [];
+        let offset = 0;
+        for (let index = 0; index < frames.length; index++) {
+          const data = new Uint8Array(await (await frameBlob(frames[index])).arrayBuffer());
+          const name = encoder.encode(`edited-frame-${String(index + 1).padStart(3, '0')}.png`);
+          const crc = crc32(data);
+          const header = new Blob([zipNumber(0x04034b50, 4), zipNumber(20, 2), zipNumber(0, 2), zipNumber(0, 2), zipNumber(0, 2), zipNumber(0, 2), zipNumber(crc, 4), zipNumber(data.length, 4), zipNumber(data.length, 4), zipNumber(name.length, 2), zipNumber(0, 2), name]);
+          local.push(header, data);
+          central.push(new Blob([zipNumber(0x02014b50, 4), zipNumber(20, 2), zipNumber(20, 2), zipNumber(0, 2), zipNumber(0, 2), zipNumber(0, 2), zipNumber(0, 2), zipNumber(crc, 4), zipNumber(data.length, 4), zipNumber(data.length, 4), zipNumber(name.length, 2), zipNumber(0, 2), zipNumber(0, 2), zipNumber(0, 2), zipNumber(0, 2), zipNumber(0, 4), zipNumber(offset, 4), name]));
+          offset += header.size + data.length;
+        }
+        const centralSize = central.reduce((sum, part) => sum + part.size, 0);
+        const end = new Blob([zipNumber(0x06054b50, 4), zipNumber(0, 2), zipNumber(0, 2), zipNumber(frames.length, 2), zipNumber(frames.length, 2), zipNumber(centralSize, 4), zipNumber(offset, 4), zipNumber(0, 2)]);
+        return new Blob([...local, ...central, end], { type: 'application/zip' });
+      }
+      saveAllButton.addEventListener('click', async () => {
+        if (!frames.length) return;
+        saveAllButton.disabled = true;
+        saveAllButton.textContent = 'Packing…';
+        try {
+          const archive = await makeZip();
+          const name = `edited-animation-${Date.now()}.zip`;
+          const file = new File([archive], name, { type: 'application/zip' });
+          if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file], title: 'Edited animation frames' });
+          } else {
+            download(archive, name);
+          }
+        }
+        catch (error) { if (error.name !== 'AbortError') alert('Could not save or share the animation.'); }
+        finally { saveAllButton.disabled = false; saveAllButton.textContent = 'Save All'; }
+      });
+
+      function supportedVideoType() {
+        if (!window.MediaRecorder) return '';
+        const choices = [
+          'video/mp4;codecs=avc1.42E01E',
+          'video/mp4',
+          'video/webm;codecs=vp9',
+          'video/webm;codecs=vp8',
+          'video/webm'
+        ];
+        return choices.find(type => MediaRecorder.isTypeSupported(type)) || '';
+      }
+
+      exportVideoButton.addEventListener('click', async () => {
+        const mimeType = supportedVideoType();
+        if (!frames.length || !canvas.captureStream || !mimeType) {
+          alert('Video export is not supported by this iPhone viewer. You can still use Save All to export the PNG frames.');
+          return;
+        }
+        stopPlayback();
+        exportVideoButton.disabled = true;
+        exportVideoButton.textContent = 'Recording…';
+        const output = document.createElement('canvas');
+        output.width = frames[0].canvas.width;
+        output.height = frames[0].canvas.height;
+        const outputContext = output.getContext('2d');
+        const fps = Number(fpsInput.value);
+        const stream = output.captureStream(fps);
+        const chunks = [];
+        let recorder;
+        try {
+          recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 8000000 });
+          recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+          const finished = new Promise((resolve, reject) => {
+            recorder.onstop = resolve;
+            recorder.onerror = () => reject(recorder.error || new Error('Video recording failed'));
+          });
+          recorder.start();
+          for (let index = 0; index < frames.length; index++) {
+            outputContext.fillStyle = '#f6f4ee';
+            outputContext.fillRect(0, 0, output.width, output.height);
+            const source = frames[index].canvas;
+            const scale = Math.min(output.width / source.width, output.height / source.height);
+            const width = source.width * scale;
+            const height = source.height * scale;
+            outputContext.drawImage(source, (output.width - width) / 2, (output.height - height) / 2, width, height);
+            selectFrame(index);
+            await new Promise(resolve => setTimeout(resolve, 1000 / fps));
+          }
+          recorder.stop();
+          await finished;
+          const video = new Blob(chunks, { type: mimeType });
+          const extension = mimeType.startsWith('video/mp4') ? 'mp4' : 'webm';
+          presentVideo(video, `speedpaint-animation-${Date.now()}.${extension}`);
+        } catch (error) {
+          if (recorder && recorder.state !== 'inactive') recorder.stop();
+          alert('Could not export the video. Save All can still export the PNG frames.');
+        } finally {
+          stream.getTracks().forEach(track => track.stop());
+          exportVideoButton.disabled = false;
+          exportVideoButton.textContent = 'Export Video';
+          setToolsEnabled();
+        }
+      });
+
+      saveProjectButton.addEventListener('click', async () => {
+        saveProjectButton.disabled = true;
+        saveProjectButton.textContent = 'Savingâ€¦';
+        try {
+          await saveCurrentProject();
+          saveProjectButton.textContent = 'Saved';
+          setTimeout(() => { saveProjectButton.textContent = 'Save'; }, 900);
+        } catch (_) {
+          alert('This Sitecase viewer could not save the animation locally.');
+          saveProjectButton.textContent = 'Save';
+        } finally { saveProjectButton.disabled = false; }
+      });
+      projectPicker.addEventListener('change', () => {
+        switchProject(projectPicker.value).catch(() => alert('Could not open that saved timeline.'));
+      });
+      newProjectButton.addEventListener('click', async () => {
+        const suggested = `Timeline ${projects.length + 1}`;
+        const requested = prompt('Name the new animation timeline:', suggested);
+        if (requested === null) return;
+        try { await saveCurrentProject(); } catch (_) {}
+        const project = { id:`timeline-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, name:requested.trim() || suggested, created:Date.now() };
+        projects.push(project);
+        currentProjectId = project.id;
+        saveProjectCatalog();
+        updateProjectPicker();
+        clearProjectView();
+        scheduleProjectSave();
+      });
+
+      addEventListener('resize', resize);
+      resize();
+      setToolsEnabled();
+      updateProjectPicker();
+      saveProjectCatalog();
+      openProjectDatabase().then(restoreCurrentProject).catch(() => {
+        saveProjectButton.disabled = true;
+        saveProjectButton.title = 'Persistent storage is unavailable in this viewer.';
+      });
+    })();
+  </script>
+</body>
+</html>
