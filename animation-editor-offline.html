@@ -15,15 +15,26 @@
     header { min-height: 66px; justify-content: space-between; padding: 9px 12px; }
     h1 { margin: 0; font-size: 22px; letter-spacing: -.5px; }
     .subtitle { margin-top: 2px; color: #9298a3; font-size: 11px; }
-    .project-picker { max-width: 145px; min-height: 40px; border: 0; border-radius: 11px; padding: 0 9px; background:#292d35; color:#fff; font-weight:700; }
     button, .file-button { min-height: 40px; border: 0; border-radius: 11px; padding: 0 12px; background: #292d35; color: #fff; font: 700 13px inherit; display: inline-grid; place-items: center; }
     button:active, .file-button:active { opacity: .65; transform: scale(.97); }
     button:disabled { opacity: .4; }
     input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
     .toolbar { min-height: 54px; justify-content: center; padding: 6px 10px; overflow-x: auto; }
     .tool.active { background: #f2f2f2; color: #111318; }
+    main.moving canvas { cursor: grab; }
+    main.dragging canvas { cursor: grabbing; }
     .size { width: 110px; accent-color: #fff; }
     .size-value, .fps-value { min-width: 34px; color: #c1c5ce; font-size: 12px; text-align: center; }
+    .color { width: 42px; height: 40px; padding: 3px; border: 0; border-radius: 10px; background: #292d35; }
+    .layers { min-height: 46px; padding: 4px 10px; display: flex; align-items: center; gap: 7px; overflow-x: auto; background: #191c22; border-top: 1px solid #292d35; }
+    .layers strong { color: #aeb3bd; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+    .layer-list { display: flex; gap: 6px; }
+    .layer { min-height: 34px; padding: 0 10px; color: #aeb3bd; background: #252931; font-size: 11px; }
+    .layer.active { color: #111318; background: #f2f2f2; }
+    .layer-action { min-width: 34px; min-height: 34px; padding: 0; }
+    .layer-action.active { color: #111318; background: #f2f2f2; }
+    .background-label { margin-left: auto; color: #aeb3bd; font-size: 11px; font-weight: 700; white-space: nowrap; }
+    .background-color { width: 38px; height: 34px; padding: 2px; border: 0; border-radius: 8px; background: #292d35; }
     main { position: relative; flex: 1; min-height: 0; margin: 0 10px; overflow: hidden; border-radius: 17px; background: #373a42; touch-action: none; }
     canvas { display: block; width: 100%; height: 100%; touch-action: none; }
     .empty { position: absolute; inset: 0; display: grid; place-content: center; gap: 6px; color: #9ca1ab; text-align: center; pointer-events: none; }
@@ -39,16 +50,13 @@
     .frame.active { border-color: #68a7ff; }
     .frame img { display: block; width: 100%; height: 100%; object-fit: contain; }
     .frame span { position: absolute; right: 3px; bottom: 3px; min-width: 20px; padding: 2px 4px; border-radius: 5px; background: #111b; color: #fff; font-size: 10px; }
-    @media (max-width: 700px) { header { min-height:108px; flex-direction:column; align-items:stretch; } header > div:first-child { display:none; } header .toolbar { min-height:48px; justify-content:flex-start; } h1 { font-size:19px; } button, .file-button { padding-inline:9px; flex:0 0 auto; } .toolbar { justify-content:flex-start; } }
+    @media (max-width: 430px) { h1 { font-size: 19px; } header { padding-inline: 9px; } button, .file-button { padding-inline: 9px; } .toolbar { justify-content: flex-start; } }
   </style>
 </head>
 <body>
   <header>
     <div><h1>Frame Editor</h1><div class="subtitle">Offline animation cleanup</div></div>
     <div class="toolbar">
-      <select id="projectPicker" class="project-picker" aria-label="Saved animation timelines"></select>
-      <button id="newProject">New</button>
-      <button id="saveProject">Save</button>
       <label class="file-button" for="importFrames">Import</label>
       <input id="importFrames" type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg,.zip,application/zip" multiple>
       <label class="file-button" for="cutSheet">Cut Sheet</label>
@@ -61,6 +69,9 @@
   <div class="toolbar">
     <button id="brush" class="tool active">Brush</button>
     <button id="eraser" class="tool">Eraser</button>
+    <button id="move" class="tool" title="Drag to reposition the current frame">Move</button>
+    <button id="eyedropper" class="tool" title="Pick a color from the frame">Eyedropper</button>
+    <input id="color" class="color" type="color" value="#111318" title="Brush color" aria-label="Brush color">
     <input id="size" class="size" type="range" min="1" max="60" value="6">
     <span id="sizeValue" class="size-value">6px</span>
     <button id="undo">Undo</button>
@@ -69,6 +80,7 @@
     <canvas id="canvas"></canvas>
     <div id="empty" class="empty"><strong>Import your frames</strong><span>Choose PNG files or a SpeedPaint ZIP.</span></div>
   </main>
+  <div class="layers"><strong>Layers</strong><div id="layerList" class="layer-list"></div><button id="layerUp" class="layer-action" title="Move selected layer forward" aria-label="Move layer up">↑</button><button id="layerDown" class="layer-action" title="Move selected layer backward" aria-label="Move layer down">↓</button><button id="addLayer" class="layer-action" title="Add layer">＋</button><button id="deleteLayer" class="layer-action" title="Delete selected layer">−</button><span class="background-label">All-frame background</span><input id="backgroundColor" class="background-color" type="color" value="#f6f4ee" aria-label="Background color for all frames"><button id="transparentBackground" class="layer-action" title="Use a transparent background">Clear</button></div>
   <div class="transport">
     <button id="previous" aria-label="Previous frame">◀</button>
     <button id="play">Play</button>
@@ -91,6 +103,16 @@
       const timeline = document.getElementById('timeline');
       const brushButton = document.getElementById('brush');
       const eraserButton = document.getElementById('eraser');
+      const moveButton = document.getElementById('move');
+      const eyedropperButton = document.getElementById('eyedropper');
+      const colorInput = document.getElementById('color');
+      const layerList = document.getElementById('layerList');
+      const layerUpButton = document.getElementById('layerUp');
+      const layerDownButton = document.getElementById('layerDown');
+      const addLayerButton = document.getElementById('addLayer');
+      const deleteLayerButton = document.getElementById('deleteLayer');
+      const backgroundColorInput = document.getElementById('backgroundColor');
+      const transparentBackgroundButton = document.getElementById('transparentBackground');
       const sizeInput = document.getElementById('size');
       const sizeValue = document.getElementById('sizeValue');
       const undoButton = document.getElementById('undo');
@@ -104,9 +126,6 @@
       const saveFrameButton = document.getElementById('saveFrame');
       const saveAllButton = document.getElementById('saveAll');
       const exportVideoButton = document.getElementById('exportVideo');
-      const projectPicker = document.getElementById('projectPicker');
-      const newProjectButton = document.getElementById('newProject');
-      const saveProjectButton = document.getElementById('saveProject');
       const frames = [];
       let selected = -1;
       let tool = 'brush';
@@ -116,57 +135,10 @@
       let playing = false;
       let playbackTimer = 0;
       let undoImage = null;
-      let projectDatabase = null;
-      let projectSaveTimer = 0;
-      const projectCatalogKey = 'animation-editor-project-catalog-v1';
-      let projects;
-      let storedCurrentProject = null;
-      try { projects = JSON.parse(localStorage.getItem(projectCatalogKey) || 'null'); } catch (_) { projects = null; }
-      try { storedCurrentProject = localStorage.getItem('animation-editor-current-project'); } catch (_) {}
-      if (!Array.isArray(projects) || !projects.length) projects = [{ id:'original', name:'Original Timeline', created:Date.now() }];
-      let currentProjectId = projects.some(project => project.id === storedCurrentProject) ? storedCurrentProject : projects[0].id;
-
-      function saveProjectCatalog() {
-        try {
-          localStorage.setItem(projectCatalogKey, JSON.stringify(projects));
-          localStorage.setItem('animation-editor-current-project', currentProjectId);
-        } catch (_) {}
-      }
-      function updateProjectPicker() {
-        projectPicker.replaceChildren(...projects.map(project => {
-          const option = document.createElement('option');
-          option.value = project.id;
-          option.textContent = project.name;
-          return option;
-        }));
-        projectPicker.value = currentProjectId;
-      }
-      function openProjectDatabase() {
-        return new Promise((resolve, reject) => {
-          if (!('indexedDB' in window)) { reject(new Error('IndexedDB is unavailable')); return; }
-          const request = indexedDB.open('animation-editor-offline', 1);
-          request.onupgradeneeded = () => request.result.createObjectStore('projects', { keyPath:'id' });
-          request.onsuccess = () => { projectDatabase = request.result; resolve(projectDatabase); };
-          request.onerror = () => reject(request.error);
-        });
-      }
-      async function saveCurrentProject() {
-        clearTimeout(projectSaveTimer);
-        if (!projectDatabase) return;
-        const project = projects.find(item => item.id === currentProjectId);
-        const storedFrames = await Promise.all(frames.map(async frame => ({ name:frame.name, blob:await frameBlob(frame) })));
-        return new Promise((resolve, reject) => {
-          const request = projectDatabase.transaction('projects', 'readwrite').objectStore('projects').put({
-            id:currentProjectId, name:project ? project.name : 'Timeline', updated:Date.now(), fps:Number(fpsInput.value), frames:storedFrames
-          });
-          request.onsuccess = () => resolve();
-          request.onerror = () => reject(request.error);
-        });
-      }
-      function scheduleProjectSave() {
-        clearTimeout(projectSaveTimer);
-        projectSaveTimer = setTimeout(() => saveCurrentProject().catch(() => {}), 500);
-      }
+      let undoLayer = -1;
+      let moveSource = null;
+      let moveStart = null;
+      let backgroundColor = null;
 
       function setToolsEnabled() {
         const ready = selected >= 0;
@@ -178,6 +150,46 @@
         saveFrameButton.disabled = !ready;
         saveAllButton.disabled = !frames.length;
         exportVideoButton.disabled = frames.length < 2;
+        addLayerButton.disabled = !ready;
+        deleteLayerButton.disabled = !ready || frames[selected].layers.length < 2;
+        layerUpButton.disabled = !ready || frames[selected].activeLayer >= frames[selected].layers.length - 1;
+        layerDownButton.disabled = !ready || frames[selected].activeLayer <= 0;
+      }
+
+      function makeLayer(width, height, name) {
+        const layerCanvas = document.createElement('canvas');
+        layerCanvas.width = width; layerCanvas.height = height;
+        return { canvas: layerCanvas, name };
+      }
+
+      function compositeFrame(frame) {
+        const context = frame.canvas.getContext('2d');
+        context.clearRect(0, 0, frame.canvas.width, frame.canvas.height);
+        if (backgroundColor) {
+          context.fillStyle = backgroundColor;
+          context.fillRect(0, 0, frame.canvas.width, frame.canvas.height);
+        }
+        frame.layers.forEach(layer => context.drawImage(layer.canvas, 0, 0));
+      }
+
+      function updateAllComposites() {
+        frames.forEach((frame, index) => { compositeFrame(frame); updateThumbnail(index); });
+        transparentBackgroundButton.classList.toggle('active', !backgroundColor);
+        render();
+      }
+
+      function renderLayers() {
+        layerList.replaceChildren();
+        if (selected < 0) return;
+        const frame = frames[selected];
+        [...frame.layers].reverse().forEach((layer, reversedIndex) => {
+          const index = frame.layers.length - 1 - reversedIndex;
+          const button = document.createElement('button');
+          button.className = `layer ${index === frame.activeLayer ? 'active' : ''}`;
+          button.textContent = layer.name;
+          button.addEventListener('click', () => { frame.activeLayer = index; undoImage = null; undoLayer = -1; renderLayers(); setToolsEnabled(); });
+          layerList.appendChild(button);
+        });
       }
 
       function resize() {
@@ -206,12 +218,14 @@
         ctx.fillRect(0, 0, display.width, display.height);
         if (selected < 0) return;
         const frame = frames[selected];
+        compositeFrame(frame);
         const rect = frameRect(frame);
         ctx.drawImage(frame.canvas, rect.x, rect.y, rect.width, rect.height);
       }
 
       function updateThumbnail(index) {
         const frame = frames[index];
+        compositeFrame(frame);
         frame.url = frame.canvas.toDataURL('image/png');
         frame.element.querySelector('img').src = frame.url;
       }
@@ -220,32 +234,35 @@
         if (!frames.length) return;
         selected = (index + frames.length) % frames.length;
         undoImage = null;
+        undoLayer = -1;
         [...timeline.children].forEach((element, item) => element.classList.toggle('active', item === selected));
         const active = timeline.children[selected];
         if (active) active.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
         counter.textContent = `${selected + 1} / ${frames.length}`;
         empty.hidden = true;
         setToolsEnabled();
+        renderLayers();
         render();
       }
 
-      function addFrame(image, name, persist = true) {
+      function addFrame(image, name) {
         const frameCanvas = document.createElement('canvas');
         frameCanvas.width = image.naturalWidth || image.width;
         frameCanvas.height = image.naturalHeight || image.height;
-        frameCanvas.getContext('2d').drawImage(image, 0, 0);
+        const baseLayer = makeLayer(frameCanvas.width, frameCanvas.height, 'Background');
+        baseLayer.canvas.getContext('2d').drawImage(image, 0, 0);
         const element = document.createElement('button');
         const thumbnail = document.createElement('img');
         const number = document.createElement('span');
-        const frame = { canvas: frameCanvas, name, element, url: '' };
+        const frame = { canvas: frameCanvas, layers: [baseLayer], activeLayer: 0, name, element, url: '' };
         element.className = 'frame';
         number.textContent = frames.length + 1;
         element.append(thumbnail, number);
         element.addEventListener('click', () => { stopPlayback(); selectFrame(frames.indexOf(frame)); });
         frames.push(frame);
+        compositeFrame(frame);
         timeline.appendChild(element);
         updateThumbnail(frames.length - 1);
-        if (persist) scheduleProjectSave();
       }
 
       function loadImage(blob) {
@@ -256,40 +273,6 @@
           image.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Invalid image')); };
           image.src = url;
         });
-      }
-
-      function clearProjectView() {
-        stopPlayback();
-        frames.splice(0, frames.length);
-        timeline.replaceChildren();
-        selected = -1;
-        undoImage = null;
-        counter.textContent = '0 / 0';
-        empty.hidden = false;
-        setToolsEnabled();
-        render();
-      }
-      async function restoreCurrentProject() {
-        if (!projectDatabase) return;
-        const record = await new Promise((resolve, reject) => {
-          const request = projectDatabase.transaction('projects').objectStore('projects').get(currentProjectId);
-          request.onsuccess = () => resolve(request.result);
-          request.onerror = () => reject(request.error);
-        });
-        if (!record) return;
-        fpsInput.value = Math.min(24, Math.max(1, Number(record.fps) || 8));
-        fpsValue.textContent = `${fpsInput.value} fps`;
-        for (const item of record.frames || []) addFrame(await loadImage(item.blob), item.name, false);
-        if (frames.length) selectFrame(0);
-      }
-      async function switchProject(projectId) {
-        if (!projects.some(project => project.id === projectId)) return;
-        await saveCurrentProject();
-        currentProjectId = projectId;
-        saveProjectCatalog();
-        updateProjectPicker();
-        clearProjectView();
-        await restoreCurrentProject();
       }
 
       function readStoredZip(file) {
@@ -334,7 +317,6 @@
           }
           if (selected < 0 && frames.length) selectFrame(0);
           else { counter.textContent = `${selected + 1} / ${frames.length}`; setToolsEnabled(); }
-          scheduleProjectSave();
         } catch (error) { alert(error.message || 'Could not import these frames.'); }
       });
 
@@ -394,7 +376,6 @@
           }
           if (selected < 0) selectFrame(0);
           else { counter.textContent = `${selected + 1} / ${frames.length}`; setToolsEnabled(); }
-          scheduleProjectSave();
         } catch (error) { alert(error.message || 'Could not cut this frame sheet.'); }
       });
 
@@ -407,12 +388,39 @@
         return { x: Math.max(0, Math.min(frame.canvas.width, x)), y: Math.max(0, Math.min(frame.canvas.height, y)) };
       }
 
+      function rawCanvasPoint(event) {
+        const frame = frames[selected];
+        const rect = frameRect(frame);
+        const bounds = canvas.getBoundingClientRect();
+        return { x: (event.clientX - bounds.left - rect.x) / rect.scale, y: (event.clientY - bounds.top - rect.y) / rect.scale };
+      }
+
       canvas.addEventListener('pointerdown', event => {
         if (selected < 0 || playing) return;
-        drawing = true;
         const frame = frames[selected];
-        undoImage = frame.canvas.getContext('2d').getImageData(0, 0, frame.canvas.width, frame.canvas.height);
-        last = canvasPoint(event);
+        if (tool === 'eyedropper') {
+          compositeFrame(frame);
+          const point = canvasPoint(event);
+          const pixel = frame.canvas.getContext('2d').getImageData(Math.min(frame.canvas.width - 1, Math.floor(point.x)), Math.min(frame.canvas.height - 1, Math.floor(point.y)), 1, 1).data;
+          colorInput.value = `#${[pixel[0], pixel[1], pixel[2]].map(value => value.toString(16).padStart(2, '0')).join('')}`;
+          chooseTool('brush');
+          event.preventDefault();
+          return;
+        }
+        drawing = true;
+        const activeCanvas = frame.layers[frame.activeLayer].canvas;
+        undoImage = activeCanvas.getContext('2d').getImageData(0, 0, activeCanvas.width, activeCanvas.height);
+        undoLayer = frame.activeLayer;
+        if (tool === 'move') {
+          moveSource = document.createElement('canvas');
+          moveSource.width = activeCanvas.width;
+          moveSource.height = activeCanvas.height;
+          moveSource.getContext('2d').drawImage(activeCanvas, 0, 0);
+          moveStart = rawCanvasPoint(event);
+          stage.classList.add('dragging');
+        } else {
+          last = canvasPoint(event);
+        }
         canvas.setPointerCapture(event.pointerId);
         setToolsEnabled();
         event.preventDefault();
@@ -420,10 +428,24 @@
       canvas.addEventListener('pointermove', event => {
         if (!drawing || selected < 0) return;
         const frame = frames[selected];
-        const frameContext = frame.canvas.getContext('2d');
+        const layerCanvas = frame.layers[frame.activeLayer].canvas;
+        const frameContext = layerCanvas.getContext('2d');
+        if (tool === 'move' && moveSource && moveStart) {
+          const point = rawCanvasPoint(event);
+          const offsetX = Math.round(point.x - moveStart.x);
+          const offsetY = Math.round(point.y - moveStart.y);
+          frameContext.save();
+          frameContext.clearRect(0, 0, layerCanvas.width, layerCanvas.height);
+          frameContext.drawImage(moveSource, offsetX, offsetY);
+          frameContext.restore();
+          render();
+          event.preventDefault();
+          return;
+        }
         const point = canvasPoint(event);
         frameContext.save();
-        frameContext.strokeStyle = tool === 'eraser' ? '#f6f4ee' : '#111318';
+        frameContext.strokeStyle = colorInput.value;
+        frameContext.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over';
         frameContext.lineWidth = Number(sizeInput.value);
         frameContext.lineCap = 'round';
         frameContext.lineJoin = 'round';
@@ -440,8 +462,11 @@
         if (!drawing) return;
         drawing = false;
         last = null;
+        moveSource = null;
+        moveStart = null;
+        stage.classList.remove('dragging');
+        compositeFrame(frames[selected]);
         updateThumbnail(selected);
-        scheduleProjectSave();
         if (event) event.preventDefault();
       }
       canvas.addEventListener('pointerup', stopDrawing);
@@ -452,25 +477,70 @@
         tool = nextTool;
         brushButton.classList.toggle('active', tool === 'brush');
         eraserButton.classList.toggle('active', tool === 'eraser');
+        moveButton.classList.toggle('active', tool === 'move');
+        eyedropperButton.classList.toggle('active', tool === 'eyedropper');
+        stage.classList.toggle('moving', tool === 'move');
       }
       brushButton.addEventListener('click', () => chooseTool('brush'));
       eraserButton.addEventListener('click', () => chooseTool('eraser'));
+      moveButton.addEventListener('click', () => chooseTool('move'));
+      eyedropperButton.addEventListener('click', () => chooseTool('eyedropper'));
       sizeInput.addEventListener('input', () => sizeValue.textContent = `${sizeInput.value}px`);
+      backgroundColorInput.addEventListener('input', () => {
+        backgroundColor = backgroundColorInput.value;
+        updateAllComposites();
+      });
+      transparentBackgroundButton.addEventListener('click', () => {
+        backgroundColor = null;
+        updateAllComposites();
+      });
+      addLayerButton.addEventListener('click', () => {
+        if (selected < 0) return;
+        const frame = frames[selected];
+        frame.layers.push(makeLayer(frame.canvas.width, frame.canvas.height, `Layer ${frame.layers.length}`));
+        frame.activeLayer = frame.layers.length - 1;
+        undoImage = null; undoLayer = -1;
+        renderLayers(); setToolsEnabled();
+      });
+      function moveActiveLayer(direction) {
+        if (selected < 0) return;
+        const frame = frames[selected];
+        const from = frame.activeLayer;
+        const to = from + direction;
+        if (to < 0 || to >= frame.layers.length) return;
+        [frame.layers[from], frame.layers[to]] = [frame.layers[to], frame.layers[from]];
+        frame.activeLayer = to;
+        undoImage = null; undoLayer = -1;
+        compositeFrame(frame); updateThumbnail(selected); renderLayers(); setToolsEnabled(); render();
+      }
+      layerUpButton.addEventListener('click', () => moveActiveLayer(1));
+      layerDownButton.addEventListener('click', () => moveActiveLayer(-1));
+      deleteLayerButton.addEventListener('click', () => {
+        if (selected < 0) return;
+        const frame = frames[selected];
+        if (frame.layers.length < 2) return;
+        frame.layers.splice(frame.activeLayer, 1);
+        frame.activeLayer = Math.min(frame.activeLayer, frame.layers.length - 1);
+        undoImage = null; undoLayer = -1;
+        compositeFrame(frame); updateThumbnail(selected); renderLayers(); setToolsEnabled(); render();
+      });
       undoButton.addEventListener('click', () => {
         if (selected < 0 || !undoImage) return;
-        frames[selected].canvas.getContext('2d').putImageData(undoImage, 0, 0);
+        const frame = frames[selected];
+        const layerIndex = undoLayer >= 0 ? undoLayer : frame.activeLayer;
+        frame.layers[layerIndex].canvas.getContext('2d').putImageData(undoImage, 0, 0);
         undoImage = null;
+        undoLayer = -1;
+        compositeFrame(frame);
         updateThumbnail(selected);
         setToolsEnabled();
         render();
-        scheduleProjectSave();
       });
       previousButton.addEventListener('click', () => { stopPlayback(); selectFrame(selected - 1); });
       nextButton.addEventListener('click', () => { stopPlayback(); selectFrame(selected + 1); });
       fpsInput.addEventListener('input', () => {
         fpsValue.textContent = `${fpsInput.value} fps`;
         if (playing) { stopPlayback(); startPlayback(); }
-        scheduleProjectSave();
       });
 
       function startPlayback() {
@@ -496,59 +566,7 @@
         link.click();
         setTimeout(() => URL.revokeObjectURL(url), 10000);
       }
-
-      function presentVideo(videoBlob, name) {
-        const url = URL.createObjectURL(videoBlob);
-        const file = new File([videoBlob], name, { type: videoBlob.type });
-        const overlay = document.createElement('div');
-        overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(17,19,24,.94);display:flex;align-items:center;justify-content:center;padding:18px;box-sizing:border-box';
-        const panel = document.createElement('div');
-        panel.style.cssText = 'width:min(680px,100%);max-height:100%;overflow:auto;background:#f6f4ee;color:#111318;border-radius:14px;padding:16px;box-sizing:border-box';
-        const title = document.createElement('h2');
-        title.textContent = 'Your video is ready';
-        title.style.cssText = 'margin:0 0 10px;font-size:20px';
-        const help = document.createElement('p');
-        help.textContent = 'Tap Share / Save Video, then choose Save Video or Save to Files. If Sitecase does not show the share sheet, tap Open Video and use the viewer controls.';
-        help.style.cssText = 'margin:0 0 12px;line-height:1.35';
-        const preview = document.createElement('video');
-        preview.src = url;
-        preview.controls = true;
-        preview.playsInline = true;
-        preview.style.cssText = 'display:block;width:100%;max-height:55vh;background:#000;border-radius:8px;margin-bottom:12px';
-        const actions = document.createElement('div');
-        actions.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px';
-        const shareButton = document.createElement('button');
-        shareButton.textContent = 'Share / Save Video';
-        shareButton.addEventListener('click', async () => {
-          try {
-            if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
-              await navigator.share({ files: [file], title: 'Speedpaint animation' });
-            } else {
-              alert('Sitecase does not provide the iPhone share sheet. Try Open Video instead.');
-            }
-          } catch (error) {
-            if (error.name !== 'AbortError') alert('Sitecase could not open the share sheet. Try Open Video instead.');
-          }
-        });
-        const openLink = document.createElement('a');
-        openLink.href = url;
-        openLink.target = '_blank';
-        openLink.rel = 'noopener';
-        openLink.textContent = 'Open Video';
-        openLink.style.cssText = 'display:inline-flex;align-items:center;padding:8px 12px;border:1px solid #111318;border-radius:7px;color:#111318;text-decoration:none';
-        const closeButton = document.createElement('button');
-        closeButton.textContent = 'Close';
-        closeButton.addEventListener('click', () => {
-          preview.pause();
-          overlay.remove();
-          URL.revokeObjectURL(url);
-        });
-        actions.append(shareButton, openLink, closeButton);
-        panel.append(title, help, preview, actions);
-        overlay.append(panel);
-        document.body.append(overlay);
-      }
-      function frameBlob(frame) { return new Promise(resolve => frame.canvas.toBlob(resolve, 'image/png')); }
+      function frameBlob(frame) { compositeFrame(frame); return new Promise(resolve => frame.canvas.toBlob(resolve, 'image/png')); }
       saveFrameButton.addEventListener('click', async () => {
         if (selected >= 0) download(await frameBlob(frames[selected]), `edited-frame-${String(selected + 1).padStart(3, '0')}.png`);
       });
@@ -656,7 +674,7 @@
           await finished;
           const video = new Blob(chunks, { type: mimeType });
           const extension = mimeType.startsWith('video/mp4') ? 'mp4' : 'webm';
-          presentVideo(video, `speedpaint-animation-${Date.now()}.${extension}`);
+          download(video, `speedpaint-animation-${Date.now()}.${extension}`);
         } catch (error) {
           if (recorder && recorder.state !== 'inactive') recorder.stop();
           alert('Could not export the video. Save All can still export the PNG frames.');
@@ -668,44 +686,10 @@
         }
       });
 
-      saveProjectButton.addEventListener('click', async () => {
-        saveProjectButton.disabled = true;
-        saveProjectButton.textContent = 'Savingâ€¦';
-        try {
-          await saveCurrentProject();
-          saveProjectButton.textContent = 'Saved';
-          setTimeout(() => { saveProjectButton.textContent = 'Save'; }, 900);
-        } catch (_) {
-          alert('This Sitecase viewer could not save the animation locally.');
-          saveProjectButton.textContent = 'Save';
-        } finally { saveProjectButton.disabled = false; }
-      });
-      projectPicker.addEventListener('change', () => {
-        switchProject(projectPicker.value).catch(() => alert('Could not open that saved timeline.'));
-      });
-      newProjectButton.addEventListener('click', async () => {
-        const suggested = `Timeline ${projects.length + 1}`;
-        const requested = prompt('Name the new animation timeline:', suggested);
-        if (requested === null) return;
-        try { await saveCurrentProject(); } catch (_) {}
-        const project = { id:`timeline-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, name:requested.trim() || suggested, created:Date.now() };
-        projects.push(project);
-        currentProjectId = project.id;
-        saveProjectCatalog();
-        updateProjectPicker();
-        clearProjectView();
-        scheduleProjectSave();
-      });
-
       addEventListener('resize', resize);
       resize();
+      transparentBackgroundButton.classList.add('active');
       setToolsEnabled();
-      updateProjectPicker();
-      saveProjectCatalog();
-      openProjectDatabase().then(restoreCurrentProject).catch(() => {
-        saveProjectButton.disabled = true;
-        saveProjectButton.title = 'Persistent storage is unavailable in this viewer.';
-      });
     })();
   </script>
 </body>

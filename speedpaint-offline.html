@@ -15,7 +15,6 @@
     h1 { margin: 0; color: #fff; font-size: 25px; letter-spacing: -.7px; }
     .subtitle { margin-top: 2px; color: #9399a5; font-size: 12px; }
     .actions, .stepper, footer, .control-row, .speed-control { display: flex; align-items: center; gap: 8px; }
-    .project-picker { max-width: 150px; min-height: 40px; border: 0; border-radius: 12px; padding: 0 9px; background:#292d35; color:#fff; font-weight:700; }
     button { border: 0; border-radius: 12px; min-width: 42px; min-height: 40px; padding: 0 13px; background: #292d35; color: #fff; font: 700 14px inherit; }
     button:active { opacity: .6; transform: scale(.97); }
     .danger { background: #332326; color: #ff9da5; }
@@ -36,6 +35,9 @@
     .speed-control output { width: 42px; color: #fff; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
     .divider { width: 1px; height: 34px; margin: 0 7px; background: #3a3e47; }
     .saved-strip { min-height: 82px; padding: 7px 10px; display: flex; gap: 8px; overflow-x: auto; background: #191c22; scrollbar-width: thin; }
+    .sheet-bar { min-height: 44px; padding: 4px 10px; display: flex; align-items: center; gap: 8px; background: #191c22; border-bottom: 1px solid #292d35; }
+    .sheet-bar label { color: #aeb3bd; font-size: 12px; font-weight: 700; }
+    .sheet-bar select { flex: 1; min-width: 0; height: 36px; border: 0; border-radius: 9px; padding: 0 10px; background: #292d35; color: #fff; font: 700 13px inherit; }
     .saved-strip:empty::before { content: 'Automatic saves will appear here'; margin: auto; color: #737985; font-size: 12px; }
     .snapshot { flex: 0 0 auto; width: 92px; height: 68px; padding: 0; overflow: hidden; border: 1px solid #353a44; border-radius: 9px; background: #f6f4ee; }
     .snapshot img { display: block; width: 100%; height: 100%; object-fit: contain; }
@@ -43,18 +45,19 @@
     .sheet-preview img { display: block; max-width: 100%; max-height: 70vh; object-fit: contain; background: #f6f4ee; }
     .sheet-preview p { margin: 0; color: #c4c8d0; font-size: 12px; text-align: center; }
     .sheet-preview .preview-actions { display: flex; gap: 8px; }
-    @media (max-width: 700px) { header { min-height: 118px; flex-direction:column; align-items:stretch; } header > div:first-child { display:none; } .actions { overflow-x:auto; padding-bottom:3px; } .actions > * { flex:0 0 auto; } footer { min-height:104px; gap:4px; } .stepper { gap:4px; } .divider { margin:0 2px; } }
+    @media (max-width: 390px) { header { min-height: 70px; } footer { min-height: 104px; gap: 4px; } .stepper { gap: 4px; } .divider { margin: 0 2px; } }
   </style>
 </head>
 <body>
   <header>
     <div><h1>SpeedPaint</h1><div class="subtitle">Hold and draw a living trail.</div></div>
-    <div class="actions"><select id="projectPicker" class="project-picker" aria-label="Saved timelines"></select><button id="newProject">New</button><button id="save">Save</button><button id="saveAll">Save All</button><button id="clear" class="danger">Clear</button></div>
+    <div class="actions"><button id="save">Save</button><button id="saveAll">Save All</button><button id="clear" class="danger">Clear</button></div>
   </header>
   <main id="surface">
     <canvas id="canvas"></canvas>
     <div id="hint" class="hint"><strong>Touch and hold to draw</strong><span>Older parts disappear as the trail moves.</span></div>
   </main>
+  <div class="sheet-bar"><label for="sheetSelect">Saved sheet</label><select id="sheetSelect"></select><button id="newSheet">New Sheet</button></div>
   <div id="savedStrip" class="saved-strip" aria-label="Automatically saved drawings"></div>
   <footer>
     <div class="control-row">
@@ -76,8 +79,8 @@
       const hint = document.getElementById('hint');
       const saveButton = document.getElementById('save');
       const saveAllButton = document.getElementById('saveAll');
-      const projectPicker = document.getElementById('projectPicker');
-      const newProjectButton = document.getElementById('newProject');
+      const sheetSelect = document.getElementById('sheetSelect');
+      const newSheetButton = document.getElementById('newSheet');
       const savedStrip = document.getElementById('savedStrip');
       const clearButton = document.getElementById('clear');
       const brushDownButton = document.getElementById('brushDown');
@@ -91,45 +94,11 @@
       const ctx = canvas.getContext('2d', { alpha: false });
       const maxSavedSnapshots = 120;
       let snapshotDatabase = null;
+      let currentSheet = 1;
       let width = 0, height = 0, brush = 4, trailMs = 3000, mouseSpeed = 1;
       let drawing = false, last = null, rawLast = null, segments = [];
       let hasUnsavedStroke = false;
       let activeStroke = 0, nextStroke = 1;
-      const projectStorageKey = 'speedpaint-project-catalog-v1';
-      let projects;
-      let storedCurrentProject = null;
-      try { projects = JSON.parse(localStorage.getItem(projectStorageKey) || 'null'); } catch (_) { projects = null; }
-      try { storedCurrentProject = localStorage.getItem('speedpaint-current-project'); } catch (_) {}
-      if (!Array.isArray(projects) || !projects.length) projects = [{ id: 'original', name: 'Original Timeline', created: Date.now() }];
-      let currentProjectId = projects.some(project => project.id === storedCurrentProject) ? storedCurrentProject : projects[0].id;
-
-      function saveProjectCatalog() {
-        try {
-          localStorage.setItem(projectStorageKey, JSON.stringify(projects));
-          localStorage.setItem('speedpaint-current-project', currentProjectId);
-        } catch (_) {}
-      }
-      function updateProjectPicker() {
-        projectPicker.replaceChildren(...projects.map(project => {
-          const option = document.createElement('option');
-          option.value = project.id;
-          option.textContent = project.name;
-          return option;
-        }));
-        projectPicker.value = currentProjectId;
-      }
-      function clearTimelineView() {
-        savedStrip.querySelectorAll('.snapshot').forEach(item => { URL.revokeObjectURL(item.href); item.remove(); });
-        segments = []; drawing = false; activeStroke = 0; last = null; rawLast = null; hasUnsavedStroke = false;
-      }
-      function switchProject(projectId) {
-        if (!projects.some(project => project.id === projectId)) return;
-        currentProjectId = projectId;
-        saveProjectCatalog();
-        clearTimelineView();
-        restoreSnapshots();
-        updateProjectPicker();
-      }
 
       function resize() {
         const rect = surface.getBoundingClientRect();
@@ -230,8 +199,11 @@
       function openSnapshotDatabase() {
         return new Promise((resolve, reject) => {
           if (!('indexedDB' in window)) { reject(new Error('IndexedDB is unavailable')); return; }
-          const request = indexedDB.open('speedpaint-offline', 1);
-          request.onupgradeneeded = () => request.result.createObjectStore('snapshots', { keyPath: 'id', autoIncrement: true });
+          const request = indexedDB.open('speedpaint-offline', 2);
+          request.onupgradeneeded = () => {
+            if (!request.result.objectStoreNames.contains('snapshots')) request.result.createObjectStore('snapshots', { keyPath: 'id', autoIncrement: true });
+            if (!request.result.objectStoreNames.contains('sheets')) request.result.createObjectStore('sheets', { keyPath: 'id', autoIncrement: true });
+          };
           request.onsuccess = () => { snapshotDatabase = request.result; resolve(snapshotDatabase); };
           request.onerror = () => reject(request.error);
         });
@@ -252,24 +224,76 @@
         savedStrip.appendChild(link);
       }
 
+      function clearSnapshotView() {
+        savedStrip.querySelectorAll('.snapshot').forEach(item => {
+          URL.revokeObjectURL(item.href);
+          item.remove();
+        });
+      }
+
+      function loadSheetList() {
+        if (!snapshotDatabase) return;
+        sheetSelect.replaceChildren();
+        const store = snapshotDatabase.transaction('sheets', 'readwrite').objectStore('sheets');
+        const request = store.openCursor();
+        let found = false;
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (cursor) {
+            found = true;
+            const option = document.createElement('option');
+            option.value = cursor.key;
+            option.textContent = cursor.value.name || `Sheet ${cursor.key}`;
+            sheetSelect.appendChild(option);
+            cursor.continue();
+            return;
+          }
+          if (!found) {
+            const add = store.add({ name: 'Sheet 1', created: Date.now() });
+            add.onsuccess = () => { currentSheet = add.result; loadSheetList(); restoreSnapshots(); };
+          } else {
+            currentSheet = Number(sheetSelect.value) || 1;
+            sheetSelect.value = currentSheet;
+            restoreSnapshots();
+          }
+        };
+      }
+
+      function createSheet() {
+        if (!snapshotDatabase) { alert('Persistent storage is unavailable.'); return; }
+        const store = snapshotDatabase.transaction('sheets', 'readwrite').objectStore('sheets');
+        const count = sheetSelect.options.length + 1;
+        const request = store.add({ name: `Sheet ${count}`, created: Date.now() });
+        request.onsuccess = () => {
+          const option = document.createElement('option');
+          option.value = request.result;
+          option.textContent = `Sheet ${count}`;
+          sheetSelect.appendChild(option);
+          currentSheet = request.result;
+          sheetSelect.value = currentSheet;
+          clearSnapshotView();
+          segments = [];
+          hasUnsavedStroke = false;
+        };
+      }
+
       function trimStoredSnapshots() {
         if (!snapshotDatabase) return;
-        const transaction = snapshotDatabase.transaction('snapshots', 'readwrite');
-        const store = transaction.objectStore('snapshots');
-        const countRequest = store.count();
-        countRequest.onsuccess = () => {
-          let excess = countRequest.result - maxSavedSnapshots;
-          if (excess <= 0) return;
-          const cursorRequest = store.openCursor();
-          cursorRequest.onsuccess = () => {
-            const cursor = cursorRequest.result;
-            if (!cursor || excess <= 0) return;
-            const thumbnail = savedStrip.querySelector(`[data-id="${cursor.key}"]`);
-            if (thumbnail) { URL.revokeObjectURL(thumbnail.href); thumbnail.remove(); }
-            cursor.delete();
-            excess--;
+        const store = snapshotDatabase.transaction('snapshots', 'readwrite').objectStore('snapshots');
+        const keys = [];
+        const cursorRequest = store.openCursor();
+        cursorRequest.onsuccess = () => {
+          const cursor = cursorRequest.result;
+          if (cursor) {
+            if ((cursor.value.sheet || 1) === currentSheet) keys.push(cursor.key);
             cursor.continue();
-          };
+            return;
+          }
+          keys.slice(0, Math.max(0, keys.length - maxSavedSnapshots)).forEach(key => {
+            store.delete(key);
+            const thumbnail = savedStrip.querySelector(`[data-id="${key}"]`);
+            if (thumbnail) { URL.revokeObjectURL(thumbnail.href); thumbnail.remove(); }
+          });
         };
       }
 
@@ -280,7 +304,7 @@
           return;
         }
         const request = snapshotDatabase.transaction('snapshots', 'readwrite')
-          .objectStore('snapshots').add({ created: Date.now(), projectId: currentProjectId, blob });
+          .objectStore('snapshots').add({ created: Date.now(), sheet: currentSheet, blob });
         request.onsuccess = () => {
           addSnapshotToPage(request.result, blob);
           savedStrip.scrollLeft = savedStrip.scrollWidth;
@@ -290,12 +314,12 @@
 
       function restoreSnapshots() {
         if (!snapshotDatabase) return;
+        clearSnapshotView();
         const request = snapshotDatabase.transaction('snapshots').objectStore('snapshots').openCursor();
         request.onsuccess = () => {
           const cursor = request.result;
           if (!cursor) { savedStrip.scrollLeft = savedStrip.scrollWidth; return; }
-          const snapshotProject = cursor.value.projectId || 'original';
-          if (snapshotProject === currentProjectId) addSnapshotToPage(cursor.key, cursor.value.blob);
+          if ((cursor.value.sheet || 1) === currentSheet) addSnapshotToPage(cursor.key, cursor.value.blob);
           cursor.continue();
         };
       }
@@ -303,12 +327,7 @@
       function saveSnapshot() {
         if (!hasUnsavedStroke) return;
         hasUnsavedStroke = false;
-        const projectId = currentProjectId;
-        canvas.toBlob(blob => {
-          if (!blob) return;
-          if (projectId === currentProjectId) storeSnapshot(blob);
-          else if (snapshotDatabase) snapshotDatabase.transaction('snapshots', 'readwrite').objectStore('snapshots').add({ created: Date.now(), projectId, blob });
-        }, 'image/png');
+        canvas.toBlob(blob => { if (blob) storeSnapshot(blob); }, 'image/png');
       }
 
       function zipNumber(value, bytes) {
@@ -408,7 +427,7 @@
         actions.className = 'preview-actions';
         image.src = url;
         image.alt = 'Combined SpeedPaint frame sheet';
-        message.textContent = 'Tap Share / Save, or long-press the image to save it on iPhone.';
+        message.textContent = 'Transparent PNG sheet — tap Share / Save, or long-press the image to save it on iPhone.';
         shareButton.textContent = 'Share / Save';
         closeButton.textContent = 'Close';
         shareButton.addEventListener('click', async () => {
@@ -447,11 +466,26 @@
           const sheet = document.createElement('canvas');
           sheet.width = cellWidth * columns;
           sheet.height = cellHeight * rows + 1;
-          const sheetContext = sheet.getContext('2d', { alpha: false });
-          sheetContext.fillStyle = '#f6f4ee';
-          sheetContext.fillRect(0, 0, sheet.width, sheet.height);
+          const sheetContext = sheet.getContext('2d', { alpha: true });
+          sheetContext.clearRect(0, 0, sheet.width, sheet.height);
           images.forEach((image, index) => {
-            sheetContext.drawImage(image, (index % columns) * cellWidth, 1 + Math.floor(index / columns) * cellHeight, cellWidth, cellHeight);
+            const cell = document.createElement('canvas');
+            cell.width = cellWidth;
+            cell.height = cellHeight;
+            const cellContext = cell.getContext('2d', { alpha: true });
+            cellContext.drawImage(image, 0, 0, cellWidth, cellHeight);
+            const pixels = cellContext.getImageData(0, 0, cellWidth, cellHeight);
+            for (let offset = 0; offset < pixels.data.length; offset += 4) {
+              const red = pixels.data[offset], green = pixels.data[offset + 1], blue = pixels.data[offset + 2];
+              const distance = Math.sqrt((red - 246) ** 2 + (green - 244) ** 2 + (blue - 238) ** 2);
+              const alpha = Math.min(255, Math.max(0, Math.round((distance - 2) * 7)));
+              pixels.data[offset] = 17;
+              pixels.data[offset + 1] = 19;
+              pixels.data[offset + 2] = 24;
+              pixels.data[offset + 3] = alpha;
+            }
+            cellContext.putImageData(pixels, 0, 0);
+            sheetContext.drawImage(cell, (index % columns) * cellWidth, 1 + Math.floor(index / columns) * cellHeight);
           });
           const metadata = sheetContext.createImageData(6, 1);
           const writePixel = (index, value) => {
@@ -480,28 +514,16 @@
       }
       saveButton.addEventListener('click', saveSnapshot);
       saveAllButton.addEventListener('click', saveAllAsSheet);
-      projectPicker.addEventListener('change', () => {
-        saveSnapshot();
-        switchProject(projectPicker.value);
-      });
-      newProjectButton.addEventListener('click', () => {
-        const suggested = `Timeline ${projects.length + 1}`;
-        const requested = prompt('Name the new timeline:', suggested);
-        if (requested === null) return;
-        const name = requested.trim() || suggested;
-        saveSnapshot();
-        const project = { id: `timeline-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, name, created: Date.now() };
-        projects.push(project);
-        currentProjectId = project.id;
-        saveProjectCatalog();
-        clearTimelineView();
-        updateProjectPicker();
+      newSheetButton.addEventListener('click', createSheet);
+      sheetSelect.addEventListener('change', () => {
+        currentSheet = Number(sheetSelect.value);
+        segments = [];
+        hasUnsavedStroke = false;
+        restoreSnapshots();
       });
       setInterval(saveSnapshot, 500);
 
-      updateProjectPicker();
-      saveProjectCatalog();
-      openSnapshotDatabase().then(restoreSnapshots).catch(() => {
+      openSnapshotDatabase().then(loadSheetList).catch(() => {
         savedStrip.dataset.storage = 'unavailable';
         savedStrip.title = 'Persistent storage is unavailable in this viewer.';
       });
